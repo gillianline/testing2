@@ -348,7 +348,7 @@ def load_sheet_data():
             df.columns = [str(c).strip() for c in df.columns]
             return df
         except Exception as e:
-            st.warning(f"Table '{table_name}' failed: {e}")
+            print(f"Table '{table_name}' not loaded: {e}")
             return pd.DataFrame()
 
     try:
