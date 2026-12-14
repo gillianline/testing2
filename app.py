@@ -328,34 +328,41 @@ if not check_password():
 # -----------------------------------------------------------------------------
 # 3. DATA LOADING VIA SECRETS & DYNAMIC LIVE FETCH
 # -----------------------------------------------------------------------------
+from sqlalchemy import create_engine, text
+
+@st.cache_resource
+def get_engine():
+    return create_engine(
+        st.secrets["connections"]["postgresql"]["url"],
+        pool_pre_ping=True,
+    )
+
+
 @st.cache_data(ttl=300)
 def load_sheet_data():
-    def fetch_csv(secret_key):
-        if "sheets" not in st.secrets or secret_key not in st.secrets["sheets"]:
+    engine = get_engine()
+
+    def fetch_table(table_name):
+        try:
+            return pd.read_sql(text(f"SELECT * FROM {table_name}"), engine)
+        except Exception as e:
+            # Returns empty DataFrame if table hasn't been created/imported yet
+            print(f"Table '{table_name}' not loaded: {e}")
             return pd.DataFrame()
-        url = st.secrets["sheets"][secret_key]
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            content = response.read().decode("utf-8")
-            return pd.read_csv(
-                io.StringIO(content), on_bad_lines="skip", engine="python"
-            )
 
     try:
-        vol_df = fetch_csv("volume_url")
-        int_df = fetch_csv("intensity_url")
-        comp_df = fetch_csv("compliance_url")
-        weekly_df = fetch_csv("weekly_url")
-        cmj_df = fetch_csv("cmj_url")
-        roster_df = fetch_csv("roster_url")
+        vol_df = fetch_table("sessions_volume")
+        int_df = fetch_table("sessions_intensity")
+        comp_df = fetch_table("compliance")
+        weekly_df = fetch_table("weekly_data")
+        cmj_df = fetch_table("cmj_tests")
+        roster_df = fetch_table("athletes")
 
-        nordic_df = fetch_csv("nordic_url")
-        belt_squat_df = fetch_csv("belt_squat_url")
-        ankle_df = fetch_csv("ankle_url")
-        knee_df = fetch_csv("knee_url")
-        hip_df = fetch_csv("hip_url")
+        nordic_df = fetch_table("nordic")
+        belt_squat_df = fetch_table("belt_squat")
+        ankle_df = fetch_table("ankle")
+        knee_df = fetch_table("knee")
+        hip_df = fetch_table("hip")
 
         for df in [
             vol_df,
@@ -371,6 +378,7 @@ def load_sheet_data():
         ]:
             if df.empty:
                 continue
+
             date_col = [c for c in df.columns if "date" in c.lower()]
             if date_col:
                 df["Date"] = pd.to_datetime(df[date_col[0]], errors="coerce")
@@ -378,21 +386,32 @@ def load_sheet_data():
 
                 # Detect session name using the Type column
                 type_c = next((c for c in df.columns if "type" in c.lower()), None)
-                p_c = "Player" if "Player" in df.columns else ("Name" if "Name" in df.columns else None)
+                p_c = (
+                    "Player"
+                    if "Player" in df.columns
+                    else ("Name" if "Name" in df.columns else None)
+                )
 
                 if type_c:
-                    # Clean type name (e.g., 'Practice', 'Shootaround')
-                    df["Base_Type"] = df[type_c].fillna("Session").astype(str).str.strip()
-                    df["Base_Type"] = df["Base_Type"].replace({"": "Session", "nan": "Session"})
-                    
+                    df["Base_Type"] = (
+                        df[type_c].fillna("Session").astype(str).str.strip()
+                    )
+                    df["Base_Type"] = df["Base_Type"].replace(
+                        {"": "Session", "nan": "Session"}
+                    )
+
                     if p_c:
-                        # Count duplicate types on the same date for the athlete
-                        type_counts = df.groupby(["Date_Str", p_c, "Base_Type"])["Base_Type"].transform("count")
-                        cum_idx = df.groupby(["Date_Str", p_c, "Base_Type"]).cumcount() + 1
+                        type_counts = df.groupby(
+                            ["Date_Str", p_c, "Base_Type"]
+                        )["Base_Type"].transform("count")
+                        cum_idx = (
+                            df.groupby(["Date_Str", p_c, "Base_Type"]).cumcount()
+                            + 1
+                        )
                         df["Session_Label"] = np.where(
                             type_counts > 1,
                             df["Base_Type"] + " " + cum_idx.astype(str),
-                            df["Base_Type"]
+                            df["Base_Type"],
                         )
                     else:
                         df["Session_Label"] = df["Base_Type"]
@@ -416,23 +435,8 @@ def load_sheet_data():
             hip_df,
         )
     except Exception as e:
-        st.error(f"Error loading data from Google Sheets secrets: {e}")
+        st.error(f"Error loading data from Supabase PostgreSQL: {e}")
         st.stop()
-
-
-(
-    vol_raw,
-    int_raw,
-    comp_raw,
-    weekly_raw,
-    cmj_raw,
-    roster_raw,
-    nordic_raw,
-    belt_squat_raw,
-    ankle_raw,
-    knee_raw,
-    hip_raw,
-) = load_sheet_data()
 
 
 def fetch_live_recovery_sheet():
