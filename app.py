@@ -342,12 +342,13 @@ def get_engine():
 def load_sheet_data():
     engine = get_engine()
 
-    def fetch_table(table_name):
+   def fetch_table(table_name):
         try:
-            return pd.read_sql(text(f"SELECT * FROM {table_name}"), engine)
+            df = pd.read_sql(text(f'SELECT * FROM "{table_name}"'), engine)
+            df.columns = [str(c).strip() for c in df.columns]
+            return df
         except Exception as e:
-            # Returns empty DataFrame if table hasn't been created/imported yet
-            print(f"Table '{table_name}' not loaded: {e}")
+            st.warning(f"Table '{table_name}' failed: {e}")
             return pd.DataFrame()
 
     try:
