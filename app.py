@@ -494,78 +494,93 @@ def fetch_live_recovery_sheet():
 # ==========================================
 # DATA FETCHING & SESSION INITIALIZATION
 # ==========================================
+# --- RECOVERY (PostgreSQL) ---
+def fetch_live_recovery_sheet():
+    engine = get_engine()
+    try:
+        return pd.read_sql(
+            text('SELECT * FROM recovery_logs'),
+            engine,
+        )
+    except Exception as e:
+        print(f"Error loading recovery_logs: {e}")
+        return pd.DataFrame()
+
+
+def send_recovery_update(wk_s, ath_name, stn_label, dy_s, time_val, action_val):
+    engine = get_engine()
+    user_role = st.session_state.get("user_role", "unknown")
+    with engine.begin() as conn:
+        if action_val == "remove":
+            conn.execute(
+                text("""
+                    DELETE FROM recovery_logs
+                    WHERE week_starting = :wk
+                      AND athlete = :ath
+                      AND station = :stn
+                      AND day_label = :dy
+                """),
+                {"wk": str(wk_s).strip(), "ath": str(ath_name).strip(),
+                 "stn": str(stn_label).strip(), "dy": str(dy_s).strip()},
+            )
+        else:
+            conn.execute(
+                text("""
+                    INSERT INTO recovery_logs (week_starting, athlete, station, day_label, timestamp)
+                    VALUES (:wk, :ath, :stn, :dy, :ts)
+                    ON CONFLICT (week_starting, athlete, station, day_label)
+                    DO UPDATE SET timestamp = EXCLUDED.timestamp
+                """),
+                {"wk": str(wk_s).strip(), "ath": str(ath_name).strip(),
+                 "stn": str(stn_label).strip(), "dy": str(dy_s).strip(),
+                 "ts": str(time_val)},
+            )
+        conn.execute(
+            text("""
+                INSERT INTO audit_logs (user_role, action, table_name, details)
+                VALUES (:role, :action, 'recovery_logs', :details)
+            """),
+            {"role": user_role, "action": action_val,
+             "details": f"{ath_name} | {stn_label} | {dy_s} | {wk_s}"},
+        )
+
+
+# --- TRACKING (PostgreSQL) ---
 def fetch_live_tracking_sheet():
-    macro_url = (
-        st.secrets.get("MACRO_URL")
-        or st.secrets.get("Live Track")
-        or st.secrets.get("sheets", {}).get("live_track_url")
-    )
-
-    if macro_url:
-        try:
-            fetch_url = f"{macro_url}?sheet=Tracking_Logs&t={datetime.datetime.now().timestamp()}"
-            res = requests.get(
-                fetch_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5
-            )
-            if res.status_code == 200 and res.text.strip():
-                data = res.json()
-                if isinstance(data, list) and len(data) > 0:
-                    df = pd.DataFrame(data)
-                    df.columns = [str(c).strip() for c in df.columns]
-                    return df
-        except Exception as e:
-            print(f"Error fetching live tracking sheet: {e}")
-
-    return pd.DataFrame()
+    engine = get_engine()
+    try:
+        return pd.read_sql(
+            text('SELECT * FROM tracking_logs'),
+            engine,
+        )
+    except Exception as e:
+        print(f"Error loading tracking_logs: {e}")
+        return pd.DataFrame()
 
 
-if (
-    "tracking_data" not in st.session_state
-    or not st.session_state.get("tracking_data_initialized", False)
-):
-    st.session_state.tracking_data = {}
-    live_track_df = fetch_live_tracking_sheet()
-
-    if not live_track_df.empty:
-        cols_lower = {str(c).lower().strip(): c for c in live_track_df.columns}
-        wk_col = cols_lower.get("week_starting", "Week_Starting")
-        dt_col = cols_lower.get("date", "Date")
-        ath_col = cols_lower.get("athlete", "Athlete")
-        met_col = cols_lower.get("metric", "Metric")
-        cnt_col = cols_lower.get("count", "Count")
-        ts_col = cols_lower.get("timestamp", "Timestamp")
-
-        # Convert count column STRICTLY to numeric integers to prevent "2" + "1" = "21" string concatenation
-        live_track_df[cnt_col] = pd.to_numeric(
-            live_track_df[cnt_col], errors="coerce"
-        ).fillna(0)
-
-        # Sort by timestamp so the most recent logged value comes last
-        if ts_col in live_track_df.columns:
-            live_track_df[ts_col] = pd.to_datetime(
-                live_track_df[ts_col], errors="coerce"
-            )
-            live_track_df = live_track_df.sort_values(
-                by=ts_col, ascending=True
-            )
-
-        # KEEP ONLY THE LATEST ROW per athlete, metric, and date
-        deduped_df = live_track_df.groupby(
-            [wk_col, dt_col, ath_col, met_col], as_index=False
-        ).last()
-
-        for _, row in deduped_df.iterrows():
-            raw_wk = row.get(wk_col, "")
-            raw_dt = row.get(dt_col, "")
-            ath = str(row.get(ath_col, "")).strip()
-            met = str(row.get(met_col, "")).strip()
-            cnt = int(row.get(cnt_col, 0))
-
-            if ath and met:
-                key = make_track_key(raw_wk, raw_dt, ath, met)
-                st.session_state.tracking_data[key] = cnt
-
-    st.session_state.tracking_data_initialized = True
+def modify_counter(wk_clean, dt_clean, p_name, metric, new_val):
+    engine = get_engine()
+    user_role = st.session_state.get("user_role", "unknown")
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO tracking_logs (week_starting, session_date, athlete, metric, count, updated_at)
+                VALUES (:wk, :dt, :ath, :metric, :cnt, NOW())
+                ON CONFLICT (week_starting, session_date, athlete, metric)
+                DO UPDATE SET count = EXCLUDED.count, updated_at = NOW()
+            """),
+            {"wk": str(wk_clean).strip(), "dt": str(dt_clean).strip(),
+             "ath": str(p_name).strip(), "metric": str(metric).strip(),
+             "cnt": int(new_val)},
+        )
+        conn.execute(
+            text("""
+                INSERT INTO audit_logs (user_role, action, table_name, details)
+                VALUES (:role, 'update_count', 'tracking_logs', :details)
+            """),
+            {"role": user_role,
+             "details": f"{p_name} | {metric} = {new_val} | {dt_clean}"},
+        )
     
 # -----------------------------------------------------------------------------
 # 4. HELPER FUNCTIONS
