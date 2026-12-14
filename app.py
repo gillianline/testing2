@@ -438,6 +438,20 @@ def load_sheet_data():
         st.error(f"Error loading data from Supabase PostgreSQL: {e}")
         st.stop()
 
+(
+    vol_raw,
+    int_raw,
+    comp_raw,
+    weekly_raw,
+    cmj_raw,
+    roster_raw,
+    nordic_raw,
+    belt_squat_raw,
+    ankle_raw,
+    knee_raw,
+    hip_raw,
+) = load_sheet_data()
+
 
 def fetch_live_recovery_sheet():
     macro_url = (
