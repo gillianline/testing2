@@ -270,6 +270,9 @@ st.markdown(
 # -----------------------------------------------------------------------------
 # 2. PASSWORD PROTECTION (ROLE-BASED LOGIN)
 # -----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# 2. PASSWORD PROTECTION (ROLE-BASED LOGIN)
+# -----------------------------------------------------------------------------
 def check_password():
     if "authenticated" not in st.session_state:
         st.session_state["authenticated"] = False
@@ -280,7 +283,7 @@ def check_password():
             '<div class="console-header">LADY VOLS PERFORMANCE CONSOLE - LOGIN</div>',
             unsafe_allow_html=True,
         )
-        
+
         st.markdown(
             """
             <style>
@@ -304,8 +307,14 @@ def check_password():
 
         pwd = st.text_input("Enter Dashboard Password:", type="password")
         if st.button("Login", key="login_submit_btn", use_container_width=True):
-            admin_pwd = st.secrets.get("dashboard_password", "ladyvols")
-            rec_pwd = st.secrets.get("recovery_password", "ladyvolsrecovery")
+            try:
+                admin_pwd = st.secrets["dashboard_password"]
+                rec_pwd = st.secrets["recovery_password"]
+            except KeyError:
+                st.error(
+                    "Login secrets are not configured. Add `dashboard_password` and `recovery_password` in Streamlit Secrets."
+                )
+                return False
 
             if pwd == admin_pwd:
                 st.session_state["authenticated"] = True
