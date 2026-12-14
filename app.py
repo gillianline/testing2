@@ -5893,6 +5893,8 @@ def render_team_wellness_content():
         unsafe_allow_html=True,
     )
 
+    st.write("CMJ rows:", len(cmj_raw), "| Columns:", list(cmj_raw.columns))
+
     if cmj_raw.empty or "Name" not in cmj_raw.columns:
         st.info("No Countermovement Jump (CMJ) testing dataset available for wellness calculation.")
         return
