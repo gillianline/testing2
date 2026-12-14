@@ -342,14 +342,14 @@ def get_engine():
 def load_sheet_data():
     engine = get_engine()
 
-   def fetch_table(table_name):
-        try:
-            df = pd.read_sql(text(f'SELECT * FROM "{table_name}"'), engine)
-            df.columns = [str(c).strip() for c in df.columns]
-            return df
-        except Exception as e:
-            st.warning(f"Table '{table_name}' failed: {e}")
-            return pd.DataFrame()
+       def fetch_table(table_name):
+            try:
+                df = pd.read_sql(text(f'SELECT * FROM "{table_name}"'), engine)
+                df.columns = [str(c).strip() for c in df.columns]
+                return df
+            except Exception as e:
+                st.warning(f"Table '{table_name}' failed: {e}")
+                return pd.DataFrame()
 
     try:
         vol_df = fetch_table("sessions_volume")
