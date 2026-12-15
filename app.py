@@ -347,7 +347,7 @@ def get_engine():
     )
 
 
-@st.cache_data(ttl=0)
+@st.cache_data(ttl=5)
 def load_sheet_data():
     engine = get_engine()
 
